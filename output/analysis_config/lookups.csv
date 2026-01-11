@@ -1,0 +1,31 @@
+Lower,Upper,Rating,Lower,,Moodys,S&P
+0.5,1,AAA,0.5,,Aaa,AAA
+1,1.5,AA+,1,,Aa1,AA+
+1.5,2,AA,1.5,,Aa2,AA
+2,2.5,AA-,2,,Aa3,AA-
+2.5,3,A+,2.5,,(P)Aa3,AA-
+3,3.5,A,3,,A1,A+
+3.5,4,A-,3.5,,(P)A1,A+
+4,4.5,BBB+,4,,A2,A
+4.5,5,BBB,4.5,,(P)A2,A
+5,5.5,BBB-,5,,A3,A-
+5.5,6,BB+,5.5,,(P)A3,A-
+6,6.5,BB,6,,Baa1,BBB+
+6.5,7,BB-,6.5,,(P)Baa1,BBB+
+7,7.5,B+,7,,Baa2,BBB
+7.5,8,B,7.5,,(P)Baa2,BBB
+8,8.5,B-,8,,Baa3,BBB-
+8.5,9,CCC+,8.5,,(P)Baa3,BBB-
+9,9.5,CCC,9,,Ba1,BB+
+9.5,10,Lower than CCC,9.5,,(P)Ba1,BB+
+,,,,,Ba2,BB
+,,,,,Ba3,BB-
+,,,,,B1,B+
+,,,,,B2,B
+,,,,,B3,B-
+,,,,,(P)B3,B-
+,,,,,Caa1,CCC+
+,,,,,Caa2,CCC
+,,,,,Caa3,Lower than CCC
+,,,,,Ca,Lower than CCC
+,,,,,C,Lower than CCC

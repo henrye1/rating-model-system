@@ -1,0 +1,17 @@
+# Secrets
+.env
+
+# Local data & artifacts
+data/
+models/
+logs/
+backtest_results/
+
+# Python
+__pycache__/
+*.pyc
+
+# OS/IDE
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,41 @@
+version: '3.8'
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: rating_model_api
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./output:/app/output
+      - ./sp_corporate_score.py:/app/sp_corporate_score.py:ro
+    environment:
+      - ENVIRONMENT=production
+      - LOG_LEVEL=INFO
+    command: python -m uvicorn production_system:app --host 0.0.0.0 --port 8000
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: rating_model_ui
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./output:/app/output
+    environment:
+      - API_URL=http://api:8000
+    command: python -m streamlit run app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
