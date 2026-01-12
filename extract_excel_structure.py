@@ -7,10 +7,11 @@ import json
 import os
 from openpyxl import load_workbook
 import csv
+import config
 
-EXCEL_PATH = r"C:\Users\APR\OneDrive - Anchor Point Risk (Pty) Ltd\Desktop\LARGE CORPORATE VALIDATION\COLAB BUILD\100. PYTHON OUTPUT FROM DATABASE\1. RESULTS FILES\SP_corporate_results_he_challenger3_vPython_Analysis-Henry-Desktop.xlsx"
-
-OUTPUT_DIR = r"c:\Users\APR\rating-model-system\output\analysis_config"
+# Load paths from environment configuration
+EXCEL_PATH = config.EXCEL_INPUT_PATH
+OUTPUT_DIR = config.ANALYSIS_CONFIG_DIR
 
 def sheet_to_list(sheet, max_rows=None):
     """Convert sheet to list of lists"""

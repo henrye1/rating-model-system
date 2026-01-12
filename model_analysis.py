@@ -10,6 +10,7 @@ from typing import Dict, List, Tuple, Optional
 from dataclasses import dataclass
 import json
 import os
+import config
 
 # Rating Scale Mappings (from Lookups sheet)
 SP_RATING_TO_ORDINAL = {
@@ -208,6 +209,67 @@ class ModelAnalyzer:
             std_notch=round(np.std(notch_diff), 4)
         )
 
+    def calculate_cumulative_notching_accuracy(self,
+                                               predicted_ordinal: np.ndarray,
+                                               actual_ordinal: np.ndarray) -> Dict:
+        """
+        Calculate cumulative notching accuracy showing how many ratings fall within
+        various notch difference ranges (0, ±0.5, ±1, ±1.5, etc.)
+
+        Returns a dictionary with:
+        - notching: The notch boundary (0, 0.5, 1, 1.5, etc.)
+        - count: Number of ratings with absolute difference <= notching boundary
+        - not_count: Number of ratings with absolute difference > notching boundary
+        - calibrated: Total number of valid ratings
+        - con_pct: Percentage within boundary (cumulative)
+        - not_con_pct: Percentage outside boundary
+        - cal_pct: Percentage of calibrated ratings within boundary
+        """
+        # Remove NaN values
+        mask = ~(np.isnan(predicted_ordinal) | np.isnan(actual_ordinal))
+        pred_clean = predicted_ordinal[mask]
+        actual_clean = actual_ordinal[mask]
+
+        # Calculate absolute notch differences (in 0.5 notch increments)
+        notch_diff = np.abs(pred_clean - actual_clean)
+
+        total_calibrated = len(notch_diff)
+
+        # Define notch boundaries to check (0, 0.5, 1, 1.5, ..., 9)
+        notch_boundaries = [i * 0.5 for i in range(19)]  # 0 to 9 in 0.5 increments
+
+        results = []
+        for boundary in notch_boundaries:
+            # Count how many fall within this boundary
+            # For boundary 0, count exact matches (difference < 0.25 to account for floating point)
+            # For other boundaries, use <= to match cumulative behavior
+            if boundary == 0:
+                within_count = np.sum(notch_diff < 0.25)  # Exact matches (accounting for floating point)
+            else:
+                within_count = np.sum(notch_diff <= boundary)
+
+            not_within_count = total_calibrated - within_count
+
+            # Calculate percentages
+            con_pct = (within_count / total_calibrated * 100) if total_calibrated > 0 else 0
+            not_con_pct = (not_within_count / total_calibrated * 100) if total_calibrated > 0 else 0
+            cal_pct = con_pct  # Same as con_pct in this context
+
+            results.append({
+                'notching': boundary,
+                'con': within_count,
+                'not_con': not_within_count,
+                'cal': total_calibrated,
+                'con_pct': round(con_pct, 2),
+                'not_con_pct': round(not_con_pct, 2),
+                'cal_pct': round(cal_pct, 2)
+            })
+
+        return {
+            'cumulative_accuracy': results,
+            'total_calibrated': total_calibrated
+        }
+
     def calculate_ratio_statistics(self,
                                    ratio_col: str,
                                    rating_col: str = 'Client Rating',
@@ -371,6 +433,7 @@ class ModelAnalyzer:
             },
             'correlation_metrics': {},
             'notching_distribution': {},
+            'cumulative_notching_accuracy': {},
             'rating_distribution': {},
             'ratio_analysis': {},
             'confusion_matrix': {}
@@ -402,6 +465,17 @@ class ModelAnalyzer:
             df['Moodys_Ordinal'].values
         ).__dict__
 
+        # 2b. Cumulative Notching Accuracy
+        results['cumulative_notching_accuracy']['constrained'] = self.calculate_cumulative_notching_accuracy(
+            df['SP_Score_Constrained'].values + bias_constrained,
+            df['Moodys_Ordinal'].values
+        )
+
+        results['cumulative_notching_accuracy']['unconstrained'] = self.calculate_cumulative_notching_accuracy(
+            df['SP_Score_Unconstrained'].values + bias_unconstrained,
+            df['Moodys_Ordinal'].values
+        )
+
         # 3. Rating Distribution
         df['SP_Rating_Constrained'] = df['SP_Score_Constrained'].apply(self.ordinal_to_sp_rating)
         df['SP_Rating_Unconstrained'] = df['SP_Score_Unconstrained'].apply(self.ordinal_to_sp_rating)
@@ -416,19 +490,56 @@ class ModelAnalyzer:
             'SP_Rating_Unconstrained', 'Client Rating'
         )
 
-        # 4. Ratio Analysis (8 core ratios)
+        # 4. Ratio Analysis (8 core ratios with RN mappings)
         ratio_columns = {
-            'Return on Capital Ratio': 'Return on Capital (%)',
-            'EBITDA Margin Ratio': 'EBITDA Margin (%)',
-            'Total Equity Input (Million $)': 'Total Equity (Million $)',
-            'Revenues Input (Million $)': 'Revenues (Million $)',
-            'FFO to Debt Ratio': 'FFO to Debt (%)',
-            'Debt to EBITDA Ratio': 'Debt to EBITDA (x)',
-            'Total Debt to Total Debt plus Total Equity Ratio': 'Total Debt to Total Debt plus Total Equity (%)',
-            'EBITDA Interest Coverage Ratio': 'EBITDA Interest Coverage (x)'
+            'Return on Capital Ratio': {
+                'score': 'Return on Capital (%)',
+                'country_rn': 'Country_RN_ROC',
+                'cicra_rn': 'CICRA_RN_ROC'
+            },
+            'EBITDA Margin Ratio': {
+                'score': 'EBITDA Margin (%)',
+                'country_rn': 'Country_RN_EBITDA_Margin',
+                'cicra_rn': 'CICRA_RN_EBITDA_Margin'
+            },
+            'Total Equity Input (Million $)': {
+                'score': 'Total Equity (Million $)',
+                'country_rn': None,
+                'cicra_rn': None
+            },
+            'Revenues Input (Million $)': {
+                'score': 'Revenues (Million $)',
+                'country_rn': None,
+                'cicra_rn': None
+            },
+            'FFO to Debt Ratio': {
+                'score': 'FFO to Debt (%)',
+                'country_rn': 'Country_RN_FFO',
+                'cicra_rn': 'CICRA_RN_FFO'
+            },
+            'Debt to EBITDA Ratio': {
+                'score': 'Debt to EBITDA (x)',
+                'country_rn': 'Country_RN_DebtEBITDA',
+                'cicra_rn': 'CICRA_RN_DebtEBITDA'
+            },
+            'Total Debt to Total Debt plus Total Equity Ratio': {
+                'score': 'Total Debt to Total Debt plus Total Equity (%)',
+                'country_rn': 'Country_RN_Leverage',
+                'cicra_rn': 'CICRA_RN_Leverage'
+            },
+            'EBITDA Interest Coverage Ratio': {
+                'score': 'EBITDA Interest Coverage (x)',
+                'country_rn': 'Country_RN_IntCov',
+                'cicra_rn': 'CICRA_RN_IntCov'
+            }
         }
 
-        for raw_col, score_col in ratio_columns.items():
+        for raw_col, mapping in ratio_columns.items():
+            score_col = mapping['score']
+            country_rn_col = mapping['country_rn']
+            cicra_rn_col = mapping['cicra_rn']
+
+            # Original raw values
             if raw_col in df.columns:
                 ratio_stats = self.calculate_ratio_statistics(raw_col, 'Client Rating', raw_col)
                 if ratio_stats:
@@ -436,12 +547,29 @@ class ModelAnalyzer:
                         'raw': ratio_stats.__dict__
                     }
 
+            # Scored/transformed values
             if score_col in df.columns:
                 score_stats = self.calculate_ratio_statistics(score_col, 'Client Rating', score_col)
                 if score_stats:
                     if raw_col not in results['ratio_analysis']:
                         results['ratio_analysis'][raw_col] = {}
                     results['ratio_analysis'][raw_col]['score'] = score_stats.__dict__
+
+            # Country_RN-mapped values (using country_score for RN lookup)
+            if country_rn_col and country_rn_col in df.columns:
+                country_rn_stats = self.calculate_ratio_statistics(country_rn_col, 'Client Rating', country_rn_col)
+                if country_rn_stats:
+                    if raw_col not in results['ratio_analysis']:
+                        results['ratio_analysis'][raw_col] = {}
+                    results['ratio_analysis'][raw_col]['country_rn'] = country_rn_stats.__dict__
+
+            # CICRA_RN-mapped values (using cicra for RN lookup)
+            if cicra_rn_col and cicra_rn_col in df.columns:
+                cicra_rn_stats = self.calculate_ratio_statistics(cicra_rn_col, 'Client Rating', cicra_rn_col)
+                if cicra_rn_stats:
+                    if raw_col not in results['ratio_analysis']:
+                        results['ratio_analysis'][raw_col] = {}
+                    results['ratio_analysis'][raw_col]['cicra_rn'] = cicra_rn_stats.__dict__
 
         # 5. Confusion Matrix
         results['confusion_matrix']['constrained'] = self.calculate_confusion_matrix(
@@ -521,8 +649,8 @@ if __name__ == "__main__":
     # Test with sample data
     analyzer = ModelAnalyzer()
 
-    # Try to load the results sample
-    sample_path = r"c:\Users\APR\rating-model-system\output\analysis_config\results_sample.csv"
+    # Try to load the results sample from environment configuration
+    sample_path = os.path.join(config.ANALYSIS_CONFIG_DIR, "results_sample.csv")
     if os.path.exists(sample_path):
         if analyzer.load_data(sample_path):
             print(analyzer.generate_analysis_report())

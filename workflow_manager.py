@@ -20,11 +20,12 @@ from typing import Dict, List, Optional, Any
 from dataclasses import dataclass, asdict
 import pandas as pd
 import numpy as np
+import config
 
-# Base paths
-BASE_OUTPUT_DIR = r"c:\Users\APR\rating-model-system\output"
-RUNS_DIR = os.path.join(BASE_OUTPUT_DIR, "runs")
-AUDIT_DIR = os.path.join(BASE_OUTPUT_DIR, "audit")
+# Base paths - Load from environment configuration
+BASE_OUTPUT_DIR = config.OUTPUT_DIR
+RUNS_DIR = config.RUNS_DIR
+AUDIT_DIR = config.AUDIT_DIR
 
 
 @dataclass
@@ -431,6 +432,8 @@ class WorkflowManager:
 
         # Create optimizer config
         opt_config = OptimizationConfig(
+            input_path=run.baseline_results_path,  # Use baseline results as input
+            output_dir=run_dir,  # Save optimization outputs to run directory
             n_iterations=config.get('n_iterations', 50),
             population_size=config.get('population_size', 20)
         )

@@ -541,9 +541,10 @@ elif page == "3. Baseline Analysis":
 
         st.markdown("---")
 
-        tab1, tab2, tab3, tab4, tab5 = st.tabs([
+        tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
             "📊 Correlation Metrics",
             "📈 Notching Distribution",
+            "📈 Cumulative Notching Accuracy",
             "📉 Rating Distribution",
             "🔬 Univariate Analysis",
             "🎯 Confusion Matrix"
@@ -710,6 +711,92 @@ elif page == "3. Baseline Analysis":
                     create_csv_download(summary_df, "notching_summary.csv", "notch_sum")
 
         with tab3:
+            st.subheader("Cumulative Notching Accuracy")
+            st.markdown("Shows cumulative percentage of ratings within various notch difference ranges")
+
+            cum_notch_c = analysis.get('cumulative_notching_accuracy', {}).get('constrained', {})
+            cum_notch_u = analysis.get('cumulative_notching_accuracy', {}).get('unconstrained', {})
+
+            if cum_notch_c and 'cumulative_accuracy' in cum_notch_c:
+                # Create dataframes for both models
+                cum_df_c = pd.DataFrame(cum_notch_c['cumulative_accuracy'])
+                cum_df_u = pd.DataFrame(cum_notch_u['cumulative_accuracy']) if cum_notch_u and 'cumulative_accuracy' in cum_notch_u else None
+
+                # Display table with both models
+                if cum_df_u is not None:
+                    display_df = pd.DataFrame({
+                        'Notching': cum_df_c['notching'],
+                        'Con': cum_df_c['con'],
+                        'Not_Con': cum_df_c['not_con'],
+                        'Cal': cum_df_c['cal'],
+                        'Con_Pct': cum_df_c['con_pct'].apply(lambda x: f"{x:.2f}%"),
+                        'Not_Con_Pct': cum_df_c['not_con_pct'].apply(lambda x: f"{x:.2f}%"),
+                        'Cal_Pct': cum_df_c['cal_pct'].apply(lambda x: f"{x:.2f}%")
+                    })
+                    st.markdown("**Constrained Model**")
+                    st.dataframe(display_df, use_container_width=True, hide_index=True)
+
+                    display_df_u = pd.DataFrame({
+                        'Notching': cum_df_u['notching'],
+                        'Con': cum_df_u['con'],
+                        'Not_Con': cum_df_u['not_con'],
+                        'Cal': cum_df_u['cal'],
+                        'Con_Pct': cum_df_u['con_pct'].apply(lambda x: f"{x:.2f}%"),
+                        'Not_Con_Pct': cum_df_u['not_con_pct'].apply(lambda x: f"{x:.2f}%"),
+                        'Cal_Pct': cum_df_u['cal_pct'].apply(lambda x: f"{x:.2f}%")
+                    })
+                    st.markdown("**Unconstrained Model**")
+                    st.dataframe(display_df_u, use_container_width=True, hide_index=True)
+
+                    # Create cumulative accuracy chart
+                    st.markdown("---")
+                    fig = go.Figure()
+                    fig.add_trace(go.Scatter(
+                        x=cum_df_c['notching'],
+                        y=cum_df_c['con_pct'],
+                        mode='lines+markers',
+                        name='Constrained',
+                        line=dict(color=NAVY_BLUE, width=3),
+                        marker=dict(size=8)
+                    ))
+                    fig.add_trace(go.Scatter(
+                        x=cum_df_u['notching'],
+                        y=cum_df_u['con_pct'],
+                        mode='lines+markers',
+                        name='Unconstrained',
+                        line=dict(color=LIGHT_BLUE, width=3),
+                        marker=dict(size=8)
+                    ))
+                    fig.update_layout(
+                        title='Cumulative Notching Accuracy',
+                        xaxis_title='Notch Difference Threshold (±)',
+                        yaxis_title='Cumulative Percentage (%)',
+                        yaxis=dict(range=[0, 105]),
+                        hovermode='x unified'
+                    )
+                    st.plotly_chart(create_chart(fig), use_container_width=True)
+
+                    # CSV Download for Cumulative Notching Accuracy
+                    st.markdown("---")
+                    # Combine both models into one CSV
+                    combined_cum_df = pd.DataFrame({
+                        'Notching': cum_df_c['notching'],
+                        'Constrained_Con': cum_df_c['con'],
+                        'Constrained_Not_Con': cum_df_c['not_con'],
+                        'Constrained_Cal': cum_df_c['cal'],
+                        'Constrained_Con_Pct': cum_df_c['con_pct'],
+                        'Constrained_Not_Con_Pct': cum_df_c['not_con_pct'],
+                        'Constrained_Cal_Pct': cum_df_c['cal_pct'],
+                        'Unconstrained_Con': cum_df_u['con'],
+                        'Unconstrained_Not_Con': cum_df_u['not_con'],
+                        'Unconstrained_Cal': cum_df_u['cal'],
+                        'Unconstrained_Con_Pct': cum_df_u['con_pct'],
+                        'Unconstrained_Not_Con_Pct': cum_df_u['not_con_pct'],
+                        'Unconstrained_Cal_Pct': cum_df_u['cal_pct']
+                    })
+                    create_csv_download(combined_cum_df, "cumulative_notching_accuracy.csv", "cum_notch_acc")
+
+        with tab4:
             st.subheader("Rating Distribution Comparison")
 
             dist_c = analysis.get('rating_distribution', {}).get('constrained', {})
@@ -753,71 +840,217 @@ elif page == "3. Baseline Analysis":
                 })
                 create_csv_download(rating_dist_df, "rating_distribution.csv", "rating_dist")
 
-        with tab4:
+        with tab5:
             st.subheader("Univariate Ratio Analysis")
             st.markdown("Mean and median financial ratios by Moody's rating category")
 
             ratio_analysis = analysis.get('ratio_analysis', {})
             if ratio_analysis:
-                ratio_names = list(ratio_analysis.keys())
-                selected_ratio = st.selectbox("Select Ratio", ratio_names)
+                # Summary Table: Show all regression approaches across all ratios
+                st.markdown("#### Summary: All Regression Approaches")
 
-                if selected_ratio and 'raw' in ratio_analysis.get(selected_ratio, {}):
-                    raw = ratio_analysis[selected_ratio]['raw']
+                summary_data = []
+                for ratio_name, ratio_data in ratio_analysis.items():
+                    row = {'Ratio': ratio_name}
 
-                    col1, col2, col3 = st.columns(3)
+                    # Raw data
+                    if 'raw' in ratio_data:
+                        raw = ratio_data['raw']
+                        row['Raw_Mean_R²'] = f"{raw.get('mean_r_squared', 0):.1%}"
+                        row['Raw_Median_R²'] = f"{raw.get('median_r_squared', 0):.1%}"
+                        row['Raw_Mean_Slope'] = f"{raw.get('mean_slope', 0):.4f}"
+                        row['Raw_Median_Slope'] = f"{raw.get('median_slope', 0):.4f}"
+
+                    # Score data
+                    if 'score' in ratio_data:
+                        score = ratio_data['score']
+                        row['Score_Mean_R²'] = f"{score.get('mean_r_squared', 0):.1%}"
+                        row['Score_Median_R²'] = f"{score.get('median_r_squared', 0):.1%}"
+                        row['Score_Mean_Slope'] = f"{score.get('mean_slope', 0):.4f}"
+                        row['Score_Median_Slope'] = f"{score.get('median_slope', 0):.4f}"
+
+                    # Country_RN data
+                    if 'country_rn' in ratio_data:
+                        country_rn = ratio_data['country_rn']
+                        row['Country_RN_Mean_R²'] = f"{country_rn.get('mean_r_squared', 0):.1%}"
+                        row['Country_RN_Median_R²'] = f"{country_rn.get('median_r_squared', 0):.1%}"
+                        row['Country_RN_Mean_Slope'] = f"{country_rn.get('mean_slope', 0):.4f}"
+                        row['Country_RN_Median_Slope'] = f"{country_rn.get('median_slope', 0):.4f}"
+
+                    # CICRA_RN data
+                    if 'cicra_rn' in ratio_data:
+                        cicra_rn = ratio_data['cicra_rn']
+                        row['CICRA_RN_Mean_R²'] = f"{cicra_rn.get('mean_r_squared', 0):.1%}"
+                        row['CICRA_RN_Median_R²'] = f"{cicra_rn.get('median_r_squared', 0):.1%}"
+                        row['CICRA_RN_Mean_Slope'] = f"{cicra_rn.get('mean_slope', 0):.4f}"
+                        row['CICRA_RN_Median_Slope'] = f"{cicra_rn.get('median_slope', 0):.4f}"
+
+                    summary_data.append(row)
+
+                if summary_data:
+                    summary_df = pd.DataFrame(summary_data)
+                    st.dataframe(summary_df, use_container_width=True, hide_index=True)
+
+                    # CSV Download for summary
+                    summary_csv = summary_df.to_csv(index=False)
+                    st.download_button(
+                        label="Download Summary Table (CSV)",
+                        data=summary_csv,
+                        file_name=f"univariate_regression_summary_{st.session_state.current_run_id}.csv",
+                        mime="text/csv",
+                        key="download_univariate_summary"
+                    )
+
+                st.markdown("---")
+                st.markdown("#### Detailed Ratio Analysis")
+
+                # Initialize session state for persistent view mode
+                if 'univariate_view_mode' not in st.session_state:
+                    st.session_state.univariate_view_mode = "Raw"
+
+                col1, col2 = st.columns([3, 1])
+                with col1:
+                    ratio_names = list(ratio_analysis.keys())
+                    selected_ratio = st.selectbox("Select Ratio", ratio_names, key="univariate_ratio_selector")
+                with col2:
+                    # Check which RN mappings are available for ANY ratio (to show consistent options)
+                    all_view_options = ["Raw", "Score"]
+                    has_any_country_rn = any('country_rn' in ratio_analysis.get(r, {}) for r in ratio_analysis.keys())
+                    has_any_cicra_rn = any('cicra_rn' in ratio_analysis.get(r, {}) for r in ratio_analysis.keys())
+
+                    if has_any_country_rn:
+                        all_view_options.append("Country_RN")
+                    if has_any_cicra_rn:
+                        all_view_options.append("CICRA_RN")
+
+                    # Ensure current selection is valid, otherwise reset to Raw
+                    if st.session_state.univariate_view_mode not in all_view_options:
+                        st.session_state.univariate_view_mode = "Raw"
+
+                    view_mode = st.radio("View", all_view_options,
+                                        horizontal=True,
+                                        key="univariate_view_mode_radio",
+                                        index=all_view_options.index(st.session_state.univariate_view_mode))
+
+                    # Update session state to persist selection
+                    st.session_state.univariate_view_mode = view_mode
+
+                # Select which data to display based on view mode
+                if view_mode == 'Raw':
+                    data_key = 'raw'
+                elif view_mode == 'Score':
+                    data_key = 'score'
+                elif view_mode == 'Country_RN':
+                    data_key = 'country_rn'
+                elif view_mode == 'CICRA_RN':
+                    data_key = 'cicra_rn'
+                else:
+                    data_key = 'raw'  # Fallback
+                ratio_data = ratio_analysis.get(selected_ratio, {})
+
+                # Debug: Show available data keys
+                available_keys = list(ratio_data.keys())
+                if data_key not in ratio_data:
+                    st.warning(f"⚠️ {view_mode} data not available for {selected_ratio}. Available: {available_keys}")
+                    st.info("This might indicate the RN columns are missing from the baseline results. Please re-run Step 2 (Run Baseline).")
+
+                if data_key in ratio_data:
+                    data = ratio_data[data_key]
+
+                    col1, col2, col3, col4 = st.columns(4)
                     with col1:
-                        st.metric("Mean R²", f"{raw.get('mean_r_squared', 0):.2%}")
+                        st.metric("Mean R²", f"{data.get('mean_r_squared', 0):.2%}")
                     with col2:
-                        st.metric("Mean Slope", f"{raw.get('mean_slope', 0):.4f}")
+                        st.metric("Mean Slope", f"{data.get('mean_slope', 0):.4f}")
                     with col3:
-                        st.metric("Median R²", f"{raw.get('median_r_squared', 0):.2%}")
+                        st.metric("Median R²", f"{data.get('median_r_squared', 0):.2%}")
+                    with col4:
+                        total_count = sum([c for c in data.get('counts', {}).values() if c is not None])
+                        st.metric("Total Count", f"{total_count}")
 
-                    # Chart
-                    ratings = list(raw.get('mean_values', {}).keys())
-                    means = [raw['mean_values'].get(r) for r in ratings]
-                    medians = [raw['median_values'].get(r) for r in ratings]
+                    # Chart with dual y-axes
+                    ratings = list(data.get('mean_values', {}).keys())
+                    means = [data['mean_values'].get(r) for r in ratings]
+                    medians = [data['median_values'].get(r) for r in ratings]
+                    counts = [data.get('counts', {}).get(r, 0) for r in ratings]
 
-                    chart_data = [(r, m, med) for r, m, med in zip(ratings, means, medians)
+                    chart_data = [(r, m, med, c) for r, m, med, c in zip(ratings, means, medians, counts)
                                  if m is not None and med is not None]
                     if chart_data:
-                        chart_df = pd.DataFrame(chart_data, columns=['Rating', 'Mean', 'Median'])
-                        fig = go.Figure()
+                        chart_df = pd.DataFrame(chart_data, columns=['Rating', 'Mean', 'Median', 'Count'])
+
+                        # Create figure with secondary y-axis
+                        from plotly.subplots import make_subplots
+                        fig = make_subplots(specs=[[{"secondary_y": True}]])
+
+                        # Add ratio traces (primary y-axis)
                         fig.add_trace(go.Scatter(x=chart_df['Rating'], y=chart_df['Mean'],
-                                                mode='lines+markers', name='Mean', line=dict(color=NAVY_BLUE)))
+                                                mode='lines+markers', name='Mean',
+                                                line=dict(color=NAVY_BLUE, width=2),
+                                                marker=dict(size=8)),
+                                     secondary_y=False)
                         fig.add_trace(go.Scatter(x=chart_df['Rating'], y=chart_df['Median'],
-                                                mode='lines+markers', name='Median', line=dict(color=GREEN_BUTTON)))
-                        fig.update_layout(title=f'{selected_ratio} by Rating', xaxis_tickangle=-45)
+                                                mode='lines+markers', name='Median',
+                                                line=dict(color=GREEN_BUTTON, width=2),
+                                                marker=dict(size=8)),
+                                     secondary_y=False)
+
+                        # Add count bars (secondary y-axis)
+                        fig.add_trace(go.Bar(x=chart_df['Rating'], y=chart_df['Count'],
+                                            name='Count', marker_color='rgba(200, 200, 200, 0.3)',
+                                            showlegend=True),
+                                     secondary_y=True)
+
+                        # Set titles and axis labels
+                        if view_mode == "Score":
+                            title_suffix = " (Score)"
+                        elif view_mode == "Country_RN":
+                            title_suffix = " (Country RN)"
+                        elif view_mode == "CICRA_RN":
+                            title_suffix = " (CICRA RN)"
+                        else:
+                            title_suffix = ""
+                        fig.update_layout(
+                            title=f'{selected_ratio}{title_suffix} by Rating',
+                            xaxis_tickangle=-45,
+                            hovermode='x unified',
+                            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
+                        )
+                        fig.update_yaxes(title_text="Ratio Value", secondary_y=False)
+                        fig.update_yaxes(title_text="Count", secondary_y=True)
+
                         st.plotly_chart(create_chart(fig), use_container_width=True)
 
                         # CSV Download for Univariate Ratio Analysis
                         st.markdown("---")
                         # Create detailed ratio data with proper field names
+                        view_suffix = f"_{view_mode.replace(' ', '_')}" if view_mode != "Raw" else ""
                         ratio_df = pd.DataFrame({
                             'Moodys_Rating': ratings,
-                            f'{selected_ratio}_Mean': means,
-                            f'{selected_ratio}_Median': medians,
-                            f'{selected_ratio}_Count': [raw.get('counts', {}).get(r, '') for r in ratings],
-                            f'{selected_ratio}_Std': [raw.get('std_values', {}).get(r, '') for r in ratings]
+                            f'{selected_ratio}_Mean{view_suffix}': means,
+                            f'{selected_ratio}_Median{view_suffix}': medians,
+                            f'{selected_ratio}_Count': [data.get('counts', {}).get(r, '') for r in ratings],
+                            f'{selected_ratio}_Std': [data.get('std_values', {}).get(r, '') for r in ratings]
                         })
 
                         # Summary statistics
                         summary_ratio_df = pd.DataFrame({
-                            'Ratio_Name': [selected_ratio],
-                            'Mean_R_Squared': [raw.get('mean_r_squared', '')],
-                            'Median_R_Squared': [raw.get('median_r_squared', '')],
-                            'Mean_Slope': [raw.get('mean_slope', '')],
-                            'Mean_Intercept': [raw.get('mean_intercept', '')],
-                            'Median_Slope': [raw.get('median_slope', '')],
-                            'Median_Intercept': [raw.get('median_intercept', '')]
+                            'Ratio_Name': [f"{selected_ratio}{view_suffix}"],
+                            'View_Mode': [view_mode],
+                            'Mean_R_Squared': [data.get('mean_r_squared', '')],
+                            'Median_R_Squared': [data.get('median_r_squared', '')],
+                            'Mean_Slope': [data.get('mean_slope', '')],
+                            'Mean_Intercept': [data.get('mean_intercept', '')],
+                            'Median_Slope': [data.get('median_slope', '')],
+                            'Median_Intercept': [data.get('median_intercept', '')]
                         })
 
                         col1, col2 = st.columns(2)
                         with col1:
                             safe_name = selected_ratio.replace(' ', '_').replace('(', '').replace(')', '').replace('%', 'pct')
-                            create_csv_download(ratio_df, f"ratio_{safe_name}_by_rating.csv", f"ratio_{safe_name}")
+                            create_csv_download(ratio_df, f"ratio_{safe_name}{view_suffix}_by_rating.csv", f"ratio_{safe_name}{view_suffix}")
                         with col2:
-                            create_csv_download(summary_ratio_df, f"ratio_{safe_name}_summary.csv", f"ratio_sum_{safe_name}")
+                            create_csv_download(summary_ratio_df, f"ratio_{safe_name}{view_suffix}_summary.csv", f"ratio_sum_{safe_name}{view_suffix}")
 
                 # Download all ratios combined
                 st.markdown("---")
@@ -841,7 +1074,7 @@ elif page == "3. Baseline Analysis":
             else:
                 st.info("No ratio analysis data available")
 
-        with tab5:
+        with tab6:
             st.subheader("Confusion Matrix")
             st.markdown("Predicted vs Actual rating comparison (heatmap)")
 

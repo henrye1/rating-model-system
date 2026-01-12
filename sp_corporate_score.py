@@ -1,18 +1,24 @@
 # ===============================================================================================================
-# 📘 SP Corporate Rating Calculator - CHALLENGER MODEL 3
-# Apply RN transformation to ALL 6 individual financial factors (including profitability ratios)
-# Challenger model v3 apply RN transformation to all financial ratios
+# 📘 SP Corporate Rating Calculator (Local Jupyter Notebook)
+# VBA -> Python (auditable, with calibration)
+# Reconciled to Large Corporate Proto-Type (With Calibration)HE_Fixed_completeOutput.xlsm
 # ===============================================================================================================
 
 import pandas as pd
 import numpy as np
 import os
-import sys
 from dataclasses import dataclass
 
-# -----------------------------
+# Try to import config for environment paths, fallback to None if not available
+try:
+    import config
+except ImportError:
+    config = None
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # Calibration (Excel: =EXP($C$93 + $C$94*x + $C$95*x^2))
-# -----------------------------
+# ---------------------------------------------------------------------------------------------------------------
 CALIB_A = -10.0352  # Excel C93
 CALIB_B = 0.8165    # Excel C94
 CALIB_C = 0.0082    # Excel C95
@@ -46,9 +52,9 @@ def calibrate_exp_quadratic(x: float, a: float = CALIB_A, b: float = CALIB_B, c:
     return float(np.exp(a + b*x + c*(x**2)))
 
 
-# -----------------------------
+# ---------------------------------------------------------------------------------------------------------
 # RN Mapping Table (from VBA logic)
-# -----------------------------
+# ---------------------------------------------------------------------------------------------------------
 cscore_bins = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10]
 fin_bins    = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10]
 
@@ -93,9 +99,9 @@ def rn_map(country_score: float, financial_risk: float) -> float:
     return val
 
 
-# -----------------------------
+# ---------------------------------------------------------------------------------------------------------------------
 # Weights (CPG scenarios)
-# -----------------------------
+# ---------------------------------------------------------------------------------------------------------------------
 @dataclass
 class Weights:
     CICRA_Weight: float
@@ -167,9 +173,9 @@ def weights_for_cpg(cpg: str) -> Weights:
     return table[key]
 
 
-# -----------------------------
+# ---------------------------------------------------------------------------------------------------------------------------
 # Rating lookup
-# -----------------------------
+# ---------------------------------------------------------------------------------------------------------------------------
 def rating_search(score: float, lower, upper, rating):
     for lo, up, ra in zip(lower, upper, rating):
         if score > lo and score <= up:
@@ -179,7 +185,12 @@ def rating_search(score: float, lower, upper, rating):
 # -----------------------------
 # PD → Rating mapping
 # -----------------------------
-pd_map_path = r"C:\Users\APR\OneDrive - Anchor Point Risk (Pty) Ltd\Desktop\LARGE CORPORATE VALIDATION\COLAB BUILD\100. PYTHON OUTPUT FROM DATABASE\2. LOOKUP FILES\PD Calibration Map.csv"
+# Load path from environment configuration
+if config:
+    pd_map_path = config.PD_MAP_PATH
+else:
+    # Fallback path if config is not available
+    pd_map_path = r"C:\Users\APR\OneDrive - Anchor Point Risk (Pty) Ltd\Desktop\LARGE CORPORATE VALIDATION\COLAB BUILD\100. PYTHON OUTPUT FROM DATABASE\2. LOOKUP FILES\PD Calibration Map.csv"
 
 def _standardize_pd_map_columns(df: pd.DataFrame) -> pd.DataFrame:
     rename_map = {}
@@ -226,9 +237,9 @@ def pd_to_grade(pd_value: float, table: pd.DataFrame = pd_map):
     r = row.iloc[0]
     return {"Rating_Class": r["Rating_Class"], "ECAI_Rating": r["ECAI_Rating"]}
 
-# -----------------------------
-# Core SP Corporate function - CHALLENGER MODEL 3
-# -----------------------------
+# ----------------------------------------------------------------------------------------------------------------------
+# Core SP Corporate function Current Model
+# ----------------------------------------------------------------------------------------------------------------------
 def sp_corporate_score(row: pd.Series, verbose: bool = False) -> dict:
     # --- Extract all input fields ---
     moodys_id = str(row.get("MoodysID", ""))
@@ -240,43 +251,42 @@ def sp_corporate_score(row: pd.Series, verbose: bool = False) -> dict:
     moodys_industry = str(row.get("Moodys Industry", ""))
     client_rating = str(row.get("Client Rating", ""))
     country_rating = str(row.get("Country Rating", ""))
-    country_score = safe_float(row.get("Country Score"), default=0.0)
+    country_score = float(row.get("Country Score", 0))
     industry_rating = str(row.get("Industry Rating", ""))
-    industry_score = safe_float(row.get("Industry Score"), default=0.0)
-    cicra = safe_float(row.get("CICRA"), default=0.0)
-    
-    return_on_capital_ratio = safe_float(row.get("Return on Capital Ratio"), default=0.0)
-    return_on_capital_pct = safe_float(row.get("Return on Capital (%)"), default=0.0)
-    ebitda_margin_ratio = safe_float(row.get("EBITDA Margin Ratio"), default=0.0)
-    ebitda_margin_pct = safe_float(row.get("EBITDA Margin (%)"), default=0.0)
-    total_equity_input_mil = safe_float(row.get("Total Equity Input (Million $)"), default=0.0)
-    total_equity_mil = safe_float(row.get("Total Equity (Million $)"), default=0.0)
-    revenues_input_mil = safe_float(row.get("Revenues Input (Million $)"), default=0.0)
-    revenues_mil = safe_float(row.get("Revenues (Million $)"), default=0.0)
-    
-    ffo_to_debt_ratio = safe_float(row.get("FFO to Debt Ratio"), default=0.0)
-    ffo_to_debt_pct = safe_float(row.get("FFO to Debt (%)"), default=0.0)
-    debt_to_ebitda_ratio = safe_float(row.get("Debt to EBITDA Ratio"), default=0.0)
-    debt_to_ebitda_x = safe_float(row.get("Debt to EBITDA (x)"), default=0.0)
-    total_debt_to_equity_ratio = safe_float(row.get("Total Debt to Total Debt plus Total Equity Ratio"), default=0.0)
-    total_debt_to_equity_pct = safe_float(row.get("Total Debt to Total Debt plus Total Equity (%)"), default=0.0)
-    ebitda_interest_coverage_ratio = safe_float(row.get("EBITDA Interest Coverage Ratio"), default=0.0)
-    ebitda_interest_coverage_x = safe_float(row.get("EBITDA Interest Coverage (x)"), default=0.0)
-    
-    competitive_advantage = safe_float(row.get("Competitive Advantage"), default=0.0)
-    diversification = safe_float(row.get("Diversification"), default=0.0)
-    operating_efficiency = safe_float(row.get("Operating Efficiency"), default=0.0)
+    industry_score = float(row.get("Industry Score", 0))
+    cicra = float(row.get("CICRA", 0))
+    return_on_capital_ratio = float(row.get("Return on Capital Ratio", 0))
+    return_on_capital_pct = float(row.get("Return on Capital (%)", 0))
+    ebitda_margin_ratio = float(row.get("EBITDA Margin Ratio", 0))
+    ebitda_margin_pct = float(row.get("EBITDA Margin (%)", 0))
+    total_equity_input_mil = float(row.get("Total Equity Input (Million $)", 0))
+    total_equity_mil = float(row.get("Total Equity (Million $)", 0))
+    revenues_input_mil = float(row.get("Revenues Input (Million $)", 0))
+    revenues_mil = float(row.get("Revenues (Million $)", 0))
+    ffo_to_debt_ratio = float(row.get("FFO to Debt Ratio", 0))
+    ffo_to_debt_pct = float(row.get("FFO to Debt (%)", 0))
+    debt_to_ebitda_ratio = float(row.get("Debt to EBITDA Ratio", 0))
+    debt_to_ebitda_x = float(row.get("Debt to EBITDA (x)", 0))
+    total_debt_to_equity_ratio = float(row.get("Total Debt to Total Debt plus Total Equity Ratio", 0))
+    total_debt_to_equity_pct = float(row.get("Total Debt to Total Debt plus Total Equity (%)", 0))
+    ebitda_interest_coverage_ratio = float(row.get("EBITDA Interest Coverage Ratio", 0))
+    ebitda_interest_coverage_x = float(row.get("EBITDA Interest Coverage (x)", 0))
+    competitive_advantage = float(row.get("Competitive Advantage", 0))
+    diversification = float(row.get("Diversification", 0.0))
+    operating_efficiency = float(row.get("Operating Efficiency", 0))
     cpg = str(row.get("CPG", "Multiple Sectors"))
     segment = str(row.get("Segment", ""))
     model = str(row.get("Model", ""))
 
-    calib_a = safe_float(row.get("Calib_A"), default=CALIB_A)
-    calib_b = safe_float(row.get("Calib_B"), default=CALIB_B)
-    calib_c = safe_float(row.get("Calib_C"), default=CALIB_C)
+    
+   
+    calib_a = float(row.get("Calib_A", CALIB_A))
+    calib_b = float(row.get("Calib_B", CALIB_B))
+    calib_c = float(row.get("Calib_C", CALIB_C))
 
     w = weights_for_cpg(cpg)
 
-    # --- Business risk calculation (unchanged) ---
+    # --- Business risk calculation ---
     ca_comp   = competitive_advantage * w.competitiveAdvantage_Weight
     scale_raw = total_equity_mil * w.totalEquities_Weight + revenues_mil * w.revenues_Weight
     scale_avg = np.mean([diversification, scale_raw])
@@ -284,27 +294,11 @@ def sp_corporate_score(row: pd.Series, verbose: bool = False) -> dict:
     oe_comp   = operating_efficiency * w.operatingEfficiency_Weight
     preliminary = ca_comp + scale_comp + oe_comp
 
-    # =============================================================================================
-    # CHALLENGER MODEL 3: Apply RN transformation to ALL 6 individual financial factors
-    # (4 leverage/coverage + 2 profitability)
-    # =============================================================================================
-    
-    # Step 1: Apply RN transformation to profitability ratios
-    rn_roc, _, roc_bin = rn_lookup_by_country(cicra, return_on_capital_pct)
-    rn_ebitda_margin, _, ebitda_margin_bin = rn_lookup_by_country(cicra, ebitda_margin_pct)
-    
-    # Step 2: Weight the RN-transformed profitability factors
-    roc_comp_rn = rn_roc * w.ReturnOnCapital_Weight
-    ebitda_comp_rn = rn_ebitda_margin * w.EBITDAMargin_Weight
-    profitability_rn = roc_comp_rn + ebitda_comp_rn
-    
-    # For comparison: original (non-RN) profitability
-    roc_comp = return_on_capital_pct * w.ReturnOnCapital_Weight
-    ebitda_comp = ebitda_margin_pct * w.EBITDAMargin_Weight
-    profitability_original = roc_comp + ebitda_comp
+    roc_comp     = return_on_capital_pct * w.ReturnOnCapital_Weight
+    ebitda_comp  = ebitda_margin_pct * w.EBITDAMargin_Weight
+    profitability = roc_comp + ebitda_comp
 
-    # Step 3: Test profitability adjustment (using RN-transformed profitability)
-    test_profitability = round(preliminary, 0) - round(profitability_rn, 0)
+    test_profitability = round(preliminary, 0) - round(profitability, 0)
     if test_profitability >= 2:
         comp_pos = preliminary - 1
     elif test_profitability < -2.5:
@@ -316,68 +310,66 @@ def sp_corporate_score(row: pd.Series, verbose: bool = False) -> dict:
     cpa_part     = comp_pos * w.competitivePositionAssessment_Weight
     business_risk = cicra_part + cpa_part
 
-    # Step 4: Apply RN transformation to leverage/coverage ratios
-    rn_ffo, _, ffo_bin = rn_lookup_by_country(cicra, ffo_to_debt_pct)
-    rn_debt_ebitda, _, debt_ebitda_bin = rn_lookup_by_country(cicra, debt_to_ebitda_x)
-    rn_intcov, _, intcov_bin = rn_lookup_by_country(cicra, ebitda_interest_coverage_x)
-    rn_leverage, _, leverage_bin = rn_lookup_by_country(cicra, total_debt_to_equity_pct)
-    
-    # Step 5: Weight the RN-transformed leverage/coverage factors
-    ffo_comp_rn         = rn_ffo * w.ffoDebt_Weight
-    debt_ebitda_comp_rn = rn_debt_ebitda * w.debtToEBITDA_Weight
-    intcov_comp_rn      = rn_intcov * w.ebitdaInterest_Weight
-    leverage_comp_rn    = rn_leverage * w.totalDebtToEquity_Weight
-    
-    # Step 6: Combine all 6 RN-transformed weighted factors into financial_risk
-    financial_risk_rn = ffo_comp_rn + debt_ebitda_comp_rn + intcov_comp_rn + leverage_comp_rn
-    
-    # For comparison: original (non-RN) financial risk
+    # --- Financial risk calculation ---
     ffo_comp         = ffo_to_debt_pct * w.ffoDebt_Weight
     debt_ebitda_comp = debt_to_ebitda_x * w.debtToEBITDA_Weight
     intcov_comp      = ebitda_interest_coverage_x * w.ebitdaInterest_Weight
     leverage_comp    = total_debt_to_equity_pct * w.totalDebtToEquity_Weight
-    financial_risk_original = ffo_comp + debt_ebitda_comp + intcov_comp + leverage_comp
+    financial_risk   = ffo_comp + debt_ebitda_comp + intcov_comp + leverage_comp
 
     if verbose:
         print(f"\n========== MoodysID: {moodys_id} | CPG: {cpg} ==========")
-        print(f"Business Risk: {business_risk:.4f}")
-        print(f"Profitability (original): {profitability_original:.4f} | RN: {profitability_rn:.4f}")
-        print(f"  ROC: {return_on_capital_pct:.2f} → RN: {rn_roc:.2f}")
-        print(f"  EBITDA Margin: {ebitda_margin_pct:.2f} → RN: {rn_ebitda_margin:.2f}")
-        print(f"Financial Risk (original): {financial_risk_original:.4f} | RN: {financial_risk_rn:.4f}")
-        print(f"  FFO: {ffo_to_debt_pct:.2f} → RN: {rn_ffo:.2f}")
-        print(f"  Debt/EBITDA: {debt_to_ebitda_x:.2f} → RN: {rn_debt_ebitda:.2f}")
-        print(f"  Int Cov: {ebitda_interest_coverage_x:.2f} → RN: {rn_intcov:.2f}")
-        print(f"  Leverage: {total_debt_to_equity_pct:.2f} → RN: {rn_leverage:.2f}")
+        print(f"Business Risk (pre-RN): {business_risk:.4f} | Financial Risk (pre-RN): {financial_risk:.4f}")
 
+    # --- RN transformation (for analysis only - NOT used in score calculation) ---
+    rn_financial, country_bin, fin_bin = rn_lookup_by_country(country_score, financial_risk)
+
+    # Calculate RN values for all 6 financial factors (for testing/analysis purposes only)
+    # Two approaches: Country_RN (using country_score) and CICRA_RN (using cicra)
+
+    # Country_RN: Using country_score for RN lookup (country-adjusted risk normalization)
+    country_rn_roc, _, country_roc_bin = rn_lookup_by_country(country_score, return_on_capital_pct)
+    country_rn_ebitda_margin, _, country_ebitda_margin_bin = rn_lookup_by_country(country_score, ebitda_margin_pct)
+    country_rn_ffo, _, country_ffo_bin = rn_lookup_by_country(country_score, ffo_to_debt_pct)
+    country_rn_debt_ebitda, _, country_debt_ebitda_bin = rn_lookup_by_country(country_score, debt_to_ebitda_x)
+    country_rn_intcov, _, country_intcov_bin = rn_lookup_by_country(country_score, ebitda_interest_coverage_x)
+    country_rn_leverage, _, country_leverage_bin = rn_lookup_by_country(country_score, total_debt_to_equity_pct)
+
+    # CICRA_RN: Using cicra for RN lookup (industry-adjusted risk normalization)
+    cicra_rn_roc, _, cicra_roc_bin = rn_lookup_by_country(cicra, return_on_capital_pct)
+    cicra_rn_ebitda_margin, _, cicra_ebitda_margin_bin = rn_lookup_by_country(cicra, ebitda_margin_pct)
+    cicra_rn_ffo, _, cicra_ffo_bin = rn_lookup_by_country(cicra, ffo_to_debt_pct)
+    cicra_rn_debt_ebitda, _, cicra_debt_ebitda_bin = rn_lookup_by_country(cicra, debt_to_ebitda_x)
+    cicra_rn_intcov, _, cicra_intcov_bin = rn_lookup_by_country(cicra, ebitda_interest_coverage_x)
+    cicra_rn_leverage, _, cicra_leverage_bin = rn_lookup_by_country(cicra, total_debt_to_equity_pct)
+    
     # --- Dynamic weight (using RN-transformed financial_risk) ---
     std_business, std_financial = 0.6, 0.4
     factor1, factor2, factor3 = 0.08, 0.12, 0.06
-    
-    if business_risk > financial_risk_rn and financial_risk_rn < 6:
-        b_weight = std_business + factor1*std_financial*(business_risk - financial_risk_rn)
-    elif business_risk > financial_risk_rn and financial_risk_rn >= 6:
+    if business_risk > rn_financial and rn_financial < 6:
+        b_weight = std_business + factor1*std_financial*(business_risk - rn_financial)
+    elif business_risk > rn_financial and rn_financial >= 6:
         b_weight = std_business
-    elif business_risk < financial_risk_rn and financial_risk_rn <= 5.5:
+    elif business_risk < rn_financial and rn_financial <= 5.5:
         b_weight = std_business
-    elif business_risk < financial_risk_rn and 5.5 < financial_risk_rn < 7:
-        b_weight = std_business - (std_financial + factor2*std_financial*(business_risk - financial_risk_rn))
-    elif business_risk < financial_risk_rn and financial_risk_rn >= 7:
-        b_weight = std_business - (std_financial + factor3*std_financial*(business_risk - financial_risk_rn))
+    elif business_risk < rn_financial and 5.5 < rn_financial < 7:
+        b_weight = std_business - (std_financial + factor2*std_financial*(business_risk - rn_financial))
+    elif business_risk < rn_financial and rn_financial >= 7:
+        b_weight = std_business - (std_financial + factor3*std_financial*(business_risk - rn_financial))
     else:
         b_weight = std_business
     b_weight = max(b_weight, 0.35)
 
     # --- Scores ---
-    score_constrained   = std_business*business_risk + std_financial*financial_risk_rn
-    score_unconstrained = b_weight*business_risk + (1 - b_weight)*financial_risk_rn
+    score_constrained   = std_business*business_risk + std_financial*rn_financial
+    score_unconstrained = b_weight*business_risk + (1 - b_weight)*rn_financial
 
     SP_Corporate                = score_constrained
     SP_Corporate_Calibrated     = calibrate_exp_quadratic(SP_Corporate, calib_a, calib_b, calib_c)
     SP_Unconstrained_Calibrated = calibrate_exp_quadratic(score_unconstrained, calib_a, calib_b, calib_c)
 
     if verbose:
-        print(f"Business Weight: {b_weight:.4f}")
+        print(f"RN Financial: {rn_financial:.4f} | Business Weight: {b_weight:.4f}")
         print(f"SP_Corporate (raw): {SP_Corporate:.4f} | Calibrated PD: {SP_Corporate_Calibrated:.6f}")
 
     return {
@@ -423,26 +415,39 @@ def sp_corporate_score(row: pd.Series, verbose: bool = False) -> dict:
 
         # Calculated metrics
         "Preliminary": preliminary,
-        "Profitability_Original": profitability_original,
-        "Profitability": profitability_rn,
+        "Profitability": profitability,
         "Comp_Pos": comp_pos,
         "BusinessRiskAssessment": business_risk,
-        "FinancialRiskAssessment_Original": financial_risk_original,
-        "FinancialRiskAssessment": financial_risk_rn,
+        "FinancialRiskAssessment": financial_risk,
+        "RN_FinancialRiskAssessment": rn_financial,
         
-        # Individual RN-transformed factors (for audit trail)
-        "RN_ROC": rn_roc,
-        "RN_EBITDA_Margin": rn_ebitda_margin,
-        "RN_FFO": rn_ffo,
-        "RN_DebtEBITDA": rn_debt_ebitda,
-        "RN_IntCov": rn_intcov,
-        "RN_Leverage": rn_leverage,
-        "ROC_Bin": roc_bin,
-        "EBITDA_Margin_Bin": ebitda_margin_bin,
-        "FFO_Bin": ffo_bin,
-        "DebtEBITDA_Bin": debt_ebitda_bin,
-        "IntCov_Bin": intcov_bin,
-        "Leverage_Bin": leverage_bin,
+        # Country_RN: RN-transformed factors using country_score
+        "Country_RN_ROC": country_rn_roc,
+        "Country_RN_EBITDA_Margin": country_rn_ebitda_margin,
+        "Country_RN_FFO": country_rn_ffo,
+        "Country_RN_DebtEBITDA": country_rn_debt_ebitda,
+        "Country_RN_IntCov": country_rn_intcov,
+        "Country_RN_Leverage": country_rn_leverage,
+        "Country_ROC_Bin": country_roc_bin,
+        "Country_EBITDA_Margin_Bin": country_ebitda_margin_bin,
+        "Country_FFO_Bin": country_ffo_bin,
+        "Country_DebtEBITDA_Bin": country_debt_ebitda_bin,
+        "Country_IntCov_Bin": country_intcov_bin,
+        "Country_Leverage_Bin": country_leverage_bin,
+
+        # CICRA_RN: RN-transformed factors using cicra
+        "CICRA_RN_ROC": cicra_rn_roc,
+        "CICRA_RN_EBITDA_Margin": cicra_rn_ebitda_margin,
+        "CICRA_RN_FFO": cicra_rn_ffo,
+        "CICRA_RN_DebtEBITDA": cicra_rn_debt_ebitda,
+        "CICRA_RN_IntCov": cicra_rn_intcov,
+        "CICRA_RN_Leverage": cicra_rn_leverage,
+        "CICRA_ROC_Bin": cicra_roc_bin,
+        "CICRA_EBITDA_Margin_Bin": cicra_ebitda_margin_bin,
+        "CICRA_FFO_Bin": cicra_ffo_bin,
+        "CICRA_DebtEBITDA_Bin": cicra_debt_ebitda_bin,
+        "CICRA_IntCov_Bin": cicra_intcov_bin,
+        "CICRA_Leverage_Bin": cicra_leverage_bin,
         
         "Business_Weight": b_weight,
         "SP_Corporate": SP_Corporate,
@@ -459,11 +464,12 @@ def sp_corporate_score(row: pd.Series, verbose: bool = False) -> dict:
         "W_IntCov": w.ebitdaInterest_Weight, "W_DebtEquity": w.totalDebtToEquity_Weight,
         "Static_W_Business": 0.6, "Static_W_Financial": 0.4,
         "Dyn_Factor1": 0.08, "Dyn_Factor2": 0.12, "Dyn_Factor3": 0.06,
+        "Country_Bin": country_bin, "Fin_Bin": fin_bin,
     }
 
-# -----------------------------
+# -------------------------------------------------------------------------------------------
 # Run the model
-# -----------------------------
+# -------------------------------------------------------------------------------------------
 if __name__ == "__main__":
     if len(sys.argv) < 4:
         print("Usage: python run_sp_corporate.py <input_path> <ratings_path> <output_path>")
@@ -531,7 +537,7 @@ if __name__ == "__main__":
     # Force numeric columns to proper float64 dtype (prevents text export)
     # -----------------------------
     calculated_numeric_cols = [
-        "Profitability_Original", "Profitability", "Comp_Pos", "BusinessRiskAssessment",
+        "Profitability", "Comp_Pos", "BusinessRiskAssessment",
         "FinancialRiskAssessment_Original", "FinancialRiskAssessment",
         "RN_ROC", "RN_EBITDA_Margin", "RN_FFO", "RN_DebtEBITDA", "RN_IntCov", "RN_Leverage",
         "ROC_Bin", "EBITDA_Margin_Bin", "FFO_Bin", "DebtEBITDA_Bin", "IntCov_Bin", "Leverage_Bin",
