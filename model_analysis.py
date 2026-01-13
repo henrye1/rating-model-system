@@ -19,7 +19,9 @@ SP_RATING_TO_ORDINAL = {
     'BBB+': 4.0, 'BBB': 4.5, 'BBB-': 5.0,
     'BB+': 5.5, 'BB': 6.0, 'BB-': 6.5,
     'B+': 7.0, 'B': 7.5, 'B-': 8.0,
-    'CCC+': 8.5, 'CCC': 9.0, 'Lower than CCC': 9.5
+    'CCC+': 8.5, 'CCC': 9.0, '<CCC (Caa-C)': 9.5,
+    # Keep old key for backward compatibility
+    'Lower than CCC': 9.5
 }
 
 MOODYS_TO_SP = {
@@ -29,11 +31,17 @@ MOODYS_TO_SP = {
     'Baa3': 'BBB-', '(P)Baa3': 'BBB-',
     'Ba1': 'BB+', '(P)Ba1': 'BB+', 'Ba2': 'BB', 'Ba3': 'BB-',
     'B1': 'B+', 'B2': 'B', 'B3': 'B-', '(P)B3': 'B-',
-    'Caa1': 'CCC+', 'Caa2': 'CCC', 'Caa3': 'Lower than CCC',
-    'Ca': 'Lower than CCC', 'C': 'Lower than CCC'
+    'Caa1': 'CCC+', 'Caa2': 'CCC', 'Caa3': '<CCC (Caa-C)',
+    'Ca': '<CCC (Caa-C)', 'C': '<CCC (Caa-C)'
 }
 
-ORDINAL_TO_SP = {v: k for k, v in SP_RATING_TO_ORDINAL.items()}
+# Build reverse mapping, preferring the new label for 9.5
+ORDINAL_TO_SP = {}
+for rating, ordinal in SP_RATING_TO_ORDINAL.items():
+    # Skip the old "Lower than CCC" label in favor of the new one
+    if rating == 'Lower than CCC':
+        continue
+    ORDINAL_TO_SP[ordinal] = rating
 
 # RN Scaling Matrix (from Excel)
 RN_SCALING_MATRIX = {
@@ -60,7 +68,7 @@ RN_SCALING_MATRIX = {
 
 # Rating categories for analysis
 RATING_CATEGORIES = ['AAA', 'AA+', 'AA', 'AA-', 'A+', 'A', 'A-', 'BBB+', 'BBB', 'BBB-',
-                     'BB+', 'BB', 'BB-', 'B+', 'B', 'B-', 'CCC+', 'CCC', '<CCC']
+                     'BB+', 'BB', 'BB-', 'B+', 'B', 'B-', 'CCC+', 'CCC', '<CCC (Caa-C)']
 
 ORDINAL_SCALE = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5]
 

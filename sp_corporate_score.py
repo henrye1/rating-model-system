@@ -46,6 +46,63 @@ def safe_float(x, default=np.nan) -> float:
     except Exception:
         return default
 
+def deduplicate_data(df: pd.DataFrame, verbose: bool = True) -> pd.DataFrame:
+    """
+    Remove duplicate records from the input data.
+
+    Deduplication strategy:
+    1. Identifies duplicates based on MoodysID + RptDate
+    2. Prefers final ratings over provisional ratings (those starting with "(P)")
+    3. If both are final or both are provisional, keeps the first occurrence
+
+    Args:
+        df: Input DataFrame
+        verbose: If True, prints deduplication statistics
+
+    Returns:
+        Deduplicated DataFrame
+    """
+    initial_count = len(df)
+
+    # Check if required columns exist
+    if 'MoodysID' not in df.columns or 'RptDate' not in df.columns:
+        if verbose:
+            print("⚠️ WARNING: Cannot deduplicate - MoodysID or RptDate column missing")
+        return df
+
+    # Identify provisional ratings (start with "(P)")
+    if 'Client Rating' in df.columns:
+        df['_is_provisional'] = df['Client Rating'].astype(str).str.startswith('(P)', na=False)
+        # Sort so final ratings (False) come before provisional (True)
+        df = df.sort_values(['MoodysID', 'RptDate', '_is_provisional'])
+    else:
+        # If no Client Rating column, just sort by MoodysID and RptDate
+        df = df.sort_values(['MoodysID', 'RptDate'])
+
+    # Remove duplicates, keeping first occurrence (which will be final rating if both exist)
+    df_dedup = df.drop_duplicates(subset=['MoodysID', 'RptDate'], keep='first')
+
+    # Remove temporary column
+    if '_is_provisional' in df_dedup.columns:
+        df_dedup = df_dedup.drop('_is_provisional', axis=1)
+
+    # Reset index
+    df_dedup = df_dedup.reset_index(drop=True)
+
+    final_count = len(df_dedup)
+    duplicates_removed = initial_count - final_count
+
+    if verbose and duplicates_removed > 0:
+        print(f"📊 Deduplication Summary:")
+        print(f"   Initial records: {initial_count:,}")
+        print(f"   Duplicates removed: {duplicates_removed:,}")
+        print(f"   Final records: {final_count:,}")
+        print(f"   Retention rate: {final_count/initial_count*100:.1f}%")
+    elif verbose:
+        print(f"✅ No duplicates found - {final_count:,} unique records")
+
+    return df_dedup
+
 
 def calibrate_exp_quadratic(x: float, a: float = CALIB_A, b: float = CALIB_B, c: float = CALIB_C) -> float:
     """Return EXP(a + b*x + c*x^2)."""
@@ -483,6 +540,11 @@ if __name__ == "__main__":
     df = pd.read_csv(input_path, dtype=str)
     ratings = pd.read_csv(ratings_path, dtype=str)
 
+    # --- Deduplicate data first (before numeric conversion) ---
+    print("\n🔍 Checking for duplicate records...")
+    df = deduplicate_data(df, verbose=True)
+    print()
+
     # --- Coerce numeric columns in input df (RATING_INPUT.CSV) ---
     input_numeric_cols = [
         "Country Score", "Industry Score", "CICRA",
@@ -538,11 +600,21 @@ if __name__ == "__main__":
     # -----------------------------
     calculated_numeric_cols = [
         "Profitability", "Comp_Pos", "BusinessRiskAssessment",
-        "FinancialRiskAssessment_Original", "FinancialRiskAssessment",
-        "RN_ROC", "RN_EBITDA_Margin", "RN_FFO", "RN_DebtEBITDA", "RN_IntCov", "RN_Leverage",
-        "ROC_Bin", "EBITDA_Margin_Bin", "FFO_Bin", "DebtEBITDA_Bin", "IntCov_Bin", "Leverage_Bin",
+        "FinancialRiskAssessment", "RN_FinancialRiskAssessment",
+        # Country_RN columns
+        "Country_RN_ROC", "Country_RN_EBITDA_Margin", "Country_RN_FFO",
+        "Country_RN_DebtEBITDA", "Country_RN_IntCov", "Country_RN_Leverage",
+        "Country_ROC_Bin", "Country_EBITDA_Margin_Bin", "Country_FFO_Bin",
+        "Country_DebtEBITDA_Bin", "Country_IntCov_Bin", "Country_Leverage_Bin",
+        # CICRA_RN columns
+        "CICRA_RN_ROC", "CICRA_RN_EBITDA_Margin", "CICRA_RN_FFO",
+        "CICRA_RN_DebtEBITDA", "CICRA_RN_IntCov", "CICRA_RN_Leverage",
+        "CICRA_ROC_Bin", "CICRA_EBITDA_Margin_Bin", "CICRA_FFO_Bin",
+        "CICRA_DebtEBITDA_Bin", "CICRA_IntCov_Bin", "CICRA_Leverage_Bin",
+        # Core outputs
         "Business_Weight", "SP_Corporate", "SP_Score_Constrained", "SP_Score_Unconstrained",
         "SP_Corporate_Calibrated", "SP_Unconstrained_Calibrated",
+        # Input metrics
         "Country Score", "Industry Score", "CICRA",
         "Return on Capital Ratio", "Return on Capital (%)",
         "EBITDA Margin Ratio", "EBITDA Margin (%)",
@@ -554,12 +626,16 @@ if __name__ == "__main__":
         "Total Debt to Total Debt plus Total Equity (%)",
         "EBITDA Interest Coverage Ratio", "EBITDA Interest Coverage (x)",
         "Competitive Advantage", "Diversification", "Operating Efficiency",
+        # Weights
         "W_CICRA", "W_CPA", "W_CA", "W_Scale", "W_OE",
         "W_TE", "W_Rev", "W_ROC", "W_EBITDA",
         "W_FFO", "W_DebtEBITDA", "W_IntCov", "W_DebtEquity",
+        # Static weights and dynamic factors
         "Static_W_Business", "Static_W_Financial",
         "Dyn_Factor1", "Dyn_Factor2", "Dyn_Factor3",
+        # Calibration and other
         "Calib_A", "Calib_B", "Calib_C", "Preliminary",
+        "Country_Bin", "Fin_Bin",
     ]
 
     for c in calculated_numeric_cols:

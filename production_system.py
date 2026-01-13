@@ -193,6 +193,63 @@ def coerce_numeric(series: pd.Series) -> pd.Series:
         errors="coerce"
     )
 
+def deduplicate_data(df: pd.DataFrame, verbose: bool = True) -> pd.DataFrame:
+    """
+    Remove duplicate records from the input data.
+
+    Deduplication strategy:
+    1. Identifies duplicates based on MoodysID + RptDate
+    2. Prefers final ratings over provisional ratings (those starting with "(P)")
+    3. If both are final or both are provisional, keeps the first occurrence
+
+    Args:
+        df: Input DataFrame
+        verbose: If True, prints deduplication statistics
+
+    Returns:
+        Deduplicated DataFrame
+    """
+    initial_count = len(df)
+
+    # Check if required columns exist
+    if 'MoodysID' not in df.columns or 'RptDate' not in df.columns:
+        if verbose:
+            print("⚠️ WARNING: Cannot deduplicate - MoodysID or RptDate column missing")
+        return df
+
+    # Identify provisional ratings (start with "(P)")
+    if 'Client Rating' in df.columns:
+        df['_is_provisional'] = df['Client Rating'].astype(str).str.startswith('(P)', na=False)
+        # Sort so final ratings (False) come before provisional (True)
+        df = df.sort_values(['MoodysID', 'RptDate', '_is_provisional'])
+    else:
+        # If no Client Rating column, just sort by MoodysID and RptDate
+        df = df.sort_values(['MoodysID', 'RptDate'])
+
+    # Remove duplicates, keeping first occurrence (which will be final rating if both exist)
+    df_dedup = df.drop_duplicates(subset=['MoodysID', 'RptDate'], keep='first')
+
+    # Remove temporary column
+    if '_is_provisional' in df_dedup.columns:
+        df_dedup = df_dedup.drop('_is_provisional', axis=1)
+
+    # Reset index
+    df_dedup = df_dedup.reset_index(drop=True)
+
+    final_count = len(df_dedup)
+    duplicates_removed = initial_count - final_count
+
+    if verbose and duplicates_removed > 0:
+        print(f"📊 Deduplication Summary:")
+        print(f"   Initial records: {initial_count:,}")
+        print(f"   Duplicates removed: {duplicates_removed:,}")
+        print(f"   Final records: {final_count:,}")
+        print(f"   Retention rate: {final_count/initial_count*100:.1f}%")
+    elif verbose:
+        print(f"✅ No duplicates found - {final_count:,} unique records")
+
+    return df_dedup
+
 def safe_float(x, default=np.nan) -> float:
     """Parse a single value into float safely"""
     if x is None or (isinstance(x, float) and np.isnan(x)):
@@ -1127,6 +1184,10 @@ class AutoRetrainer:
                     return {'status': 'error', 'message': f'Data file not found: {self.config.input_path}'}
                 data = pd.read_csv(self.config.input_path, dtype=str)
 
+                # Deduplicate data first (before numeric conversion)
+                print("\n🔍 Checking for duplicate records...")
+                data = deduplicate_data(data, verbose=True)
+
                 # Coerce numeric columns
                 numeric_cols = [
                     "Country Score", "Industry Score", "CICRA",
@@ -1712,6 +1773,11 @@ def compare_models(baseline_id: str, optimized_id: str):
         raise HTTPException(status_code=404, detail="Data file not found")
 
     data = pd.read_csv(config.input_path, dtype=str)
+
+    # Deduplicate data
+    print("\n🔍 Checking for duplicate records...")
+    data = deduplicate_data(data, verbose=True)
+
     result = analytics.run_comparison(data, baseline_id, optimized_id)
 
     if 'error' in result:
